@@ -34,6 +34,13 @@ npm run typecheck  # только проверка типов
 
 Папку `dist/` можно разместить на любом статическом хостинге (путь `base: './'`).
 
+### GitHub Pages
+
+Workflow `.github/workflows/deploy-pages.yml` при каждом push в `main` запускает тесты,
+собирает проект и публикует `dist/` на GitHub Pages. Один раз включите в репозитории:
+**Settings → Pages → Build and deployment → Source: GitHub Actions**. Pages отдаёт сайт
+по HTTPS, поэтому камера там работает.
+
 ## Как пользоваться
 
 1. Выберите модель, размер и цвет листа → «Взять лист из стопки».
