@@ -116,11 +116,15 @@ describe('App', () => {
     setMediaDevices(vi.fn().mockResolvedValue(stream));
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     render(<App createLandmarker={fakeLandmarker} />);
+    expect(screen.getByTestId('app')).not.toHaveClass('is-camera-view');
     await user.click(screen.getByRole('button', { name: 'Включить камеру' }));
     await waitFor(() => expect(screen.getByTestId('camera-status')).toHaveTextContent('Рука не найдена'));
+    // The live video becomes the full-size background of the workspace.
+    expect(screen.getByTestId('app')).toHaveClass('is-camera-view');
     await user.click(screen.getByRole('button', { name: 'Выключить камеру' }));
     expect(stopTrack).toHaveBeenCalled();
     expect(screen.getByTestId('camera-status')).toHaveTextContent('Камера выключена');
+    expect(screen.getByTestId('app')).not.toHaveClass('is-camera-view');
   });
 
   it('explains a model loading failure', async () => {

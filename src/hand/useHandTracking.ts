@@ -131,7 +131,7 @@ export function useHandTracking(
         return;
       }
       const sample = interpreter.current.update(landmarks, now);
-      onSampleRef.current(sample);
+      onSampleRef.current(v.videoWidth > 0 && v.videoHeight > 0 ? { ...sample, frameAspect: v.videoWidth / v.videoHeight } : sample);
       setStatusOnce(sample.present ? 'hand' : 'no-hand');
       if (pinchRef.current !== sample.pinching) {
         pinchRef.current = sample.pinching;

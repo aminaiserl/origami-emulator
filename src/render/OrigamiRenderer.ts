@@ -33,6 +33,21 @@ const PAPER_Y = 0.01;
 const OVERLAY_COLOR = '#14213d';
 const TARGET_OK = '#1a9b4b';
 const FADE_MS = 420;
+const TABLE_BG = '#e9e2d6';
+const DEG = Math.PI / 180;
+
+/** Space covered by UI on top of the view (px); the scene is centred in the rest. */
+export interface ViewInsets {
+  right: number;
+  bottom: number;
+}
+
+/**
+ * `table`: looking down at a table with a mat (no camera).
+ * `camera`: transparent scene over the mirrored camera video; the sheet faces the user,
+ * as if held up in front of them.
+ */
+export type Presentation = 'table' | 'camera';
 
 /** World (table plane) → three.js coordinates. */
 const w3 = (p: Vec2, y = 0) => new THREE.Vector3(p.x, y, -p.y);
@@ -137,8 +152,12 @@ export class OrigamiRenderer {
   private camDist = 12;
   private wantTarget = new THREE.Vector3();
   private wantDist = 12;
-  private tilt = (28 * Math.PI) / 180;
+  private tilt = 28 * DEG;
   private aspect = 1.5;
+  private width = 0;
+  private height = 0;
+  private presentation: Presentation = 'table';
+  private insets: ViewInsets = { right: 0, bottom: 0 };
   private raycaster = new THREE.Raycaster();
   private table: THREE.Mesh;
   private mat: THREE.Group = new THREE.Group();
@@ -159,12 +178,12 @@ export class OrigamiRenderer {
   constructor(canvas: HTMLCanvasElement) {
     if (typeof WebGLRenderingContext === 'undefined') throw new WebGLUnavailableError();
     try {
-      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     } catch (e) {
       throw new WebGLUnavailableError(e instanceof Error ? e.message : String(e));
     }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.scene.background = new THREE.Color('#e9e2d6');
+    this.scene.background = new THREE.Color(TABLE_BG);
 
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#b8ab98', 1.6));
     const sun = new THREE.DirectionalLight('#ffffff', 1.6);
@@ -189,10 +208,42 @@ export class OrigamiRenderer {
   resize(width: number, height: number) {
     if (width <= 0 || height <= 0) return;
     this.renderer.setSize(width, height, false);
+    this.width = width;
+    this.height = height;
     this.aspect = width / height;
     this.camera.aspect = this.aspect;
-    this.camera.updateProjectionMatrix();
+    this.updateViewOffset();
     if (this.spec) this.frameCamera(this.spec, true);
+  }
+
+  /** Switch between the table view and the camera view; `insets` is UI drawn over the view. */
+  setPresentation(presentation: Presentation, insets: ViewInsets = { right: 0, bottom: 0 }) {
+    const changed = presentation !== this.presentation;
+    this.presentation = presentation;
+    this.insets = presentation === 'camera' ? insets : { right: 0, bottom: 0 };
+    const cam = presentation === 'camera';
+    this.scene.background = cam ? null : new THREE.Color(TABLE_BG);
+    this.renderer.setClearColor(0x000000, cam ? 0 : 1);
+    this.table.visible = !cam;
+    this.mat.visible = !cam;
+    if (this.spec) this.stack.visible = this.spec.phase !== 'done' && !(cam && this.spec.phase === 'folding');
+    this.updateViewOffset();
+    if (this.spec) this.frameCamera(this.spec, changed);
+  }
+
+  getPresentation() {
+    return this.presentation;
+  }
+
+  /** Shift the projection so the scene is centred in the part of the view not covered by UI. */
+  private updateViewOffset() {
+    const { right, bottom } = this.insets;
+    if (this.width > 0 && this.height > 0 && (right > 0 || bottom > 0)) {
+      this.camera.setViewOffset(this.width, this.height, right / 2, bottom / 2, this.width, this.height);
+    } else {
+      this.camera.clearViewOffset();
+    }
+    this.camera.updateProjectionMatrix();
   }
 
   /** Normalized canvas coordinates (0..1, y down) → point on the table plane. */
@@ -257,7 +308,7 @@ export class OrigamiRenderer {
     }
 
     this.carried.visible = spec.phase === 'select' || spec.phase === 'placing';
-    this.stack.visible = spec.phase !== 'done';
+    this.stack.visible = spec.phase !== 'done' && !(this.presentation === 'camera' && spec.phase === 'folding');
     this.rebuildOverlays(spec);
     this.frameCamera(spec, false);
   }
@@ -313,9 +364,16 @@ export class OrigamiRenderer {
     const cy = (region.minY + region.maxY) / 2;
     const halfW = (region.maxX - region.minX) / 2;
     const halfH = (region.maxY - region.minY) / 2;
-    const t = Math.tan((this.camera.fov * Math.PI) / 360);
-    const need = Math.max(halfH * Math.cos(this.tilt) * 1.05, halfW / this.aspect);
-    this.wantDist = (need / t) * 1.08 + 0.5;
+    const cam = this.presentation === 'camera';
+    // Free area (not covered by UI); the projection is shifted to its centre.
+    const availW = Math.max(this.width - this.insets.right, 1);
+    const availH = Math.max(this.height - this.insets.bottom, 1);
+    const hasSize = this.width > 0 && this.height > 0;
+    const availAspect = hasSize ? availW / availH : this.aspect;
+    const t = Math.tan((this.camera.fov * Math.PI) / 360) * (hasSize ? availH / this.height : 1);
+    const need = Math.max(halfH * Math.cos(this.currentTilt()) * 1.05, halfW / availAspect);
+    // In the camera view leave room around the sheet so the video (and the hands) stay visible.
+    this.wantDist = (need / t) * (cam && spec.phase !== 'done' ? 1.3 : 1.08) + 0.5;
     this.wantTarget.set(cx, spec.phase === 'done' ? this.displayCenterY : 0, -cy);
     if (immediate || this.camDist === 12) {
       this.camTarget.copy(this.wantTarget);
@@ -326,8 +384,15 @@ export class OrigamiRenderer {
 
   private displayCenterY = 0;
 
+  /** Angle between the view direction and the vertical (0 = straight down at the table). */
+  private currentTilt() {
+    const done = this.spec?.phase === 'done';
+    if (this.presentation === 'camera') return done ? 76 * DEG : 10 * DEG;
+    return done ? 62 * DEG : this.tilt;
+  }
+
   private applyCamera() {
-    const tilt = this.spec?.phase === 'done' ? (62 * Math.PI) / 180 : this.tilt;
+    const tilt = this.currentTilt();
     this.camera.position.set(
       this.camTarget.x,
       this.camTarget.y + this.camDist * Math.cos(tilt),

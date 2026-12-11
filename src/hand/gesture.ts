@@ -55,6 +55,14 @@ export interface GestureSample {
   ratio: number;
   /** The hand disappeared for longer than the grace period while pinching. */
   lost: boolean;
+  /**
+   * Same pointer in raw camera-frame coordinates 0..1 (mirrored, smoothed), without the
+   * active-area stretch. Used by the camera view, where the frame is shown 1:1.
+   */
+  frameX?: number;
+  frameY?: number;
+  /** Camera frame width / height, filled in by the tracking loop. */
+  frameAspect?: number;
 }
 
 class LowPass {
@@ -182,9 +190,11 @@ export class GestureInterpreter {
     const a = this.opts.activeArea;
     const m = (1 - a) / 2;
     const clamp = (n: number) => Math.max(0, Math.min(1, n));
-    const x = clamp((this.fx.filter(rawX, tMs) - m) / a);
-    const y = clamp((this.fy.filter(rawY, tMs) - m) / a);
-    this.last = { present: true, x, y, pinching: this.pinching, ratio, lost: false };
+    const sx = this.fx.filter(rawX, tMs);
+    const sy = this.fy.filter(rawY, tMs);
+    const x = clamp((sx - m) / a);
+    const y = clamp((sy - m) / a);
+    this.last = { present: true, x, y, pinching: this.pinching, ratio, lost: false, frameX: clamp(sx), frameY: clamp(sy) };
     return this.last;
   }
 }

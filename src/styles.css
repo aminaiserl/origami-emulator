@@ -640,6 +640,120 @@ h2 {
   }
 }
 
+/* ---------- camera view: full-size mirrored video, sheet and panel on top */
+
+.app.is-camera-view {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background: #111;
+}
+
+.app.is-camera-view .app-header {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  padding: 6px 14px 6px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.app.is-camera-view .brand-mark {
+  width: 28px;
+  height: 28px;
+}
+
+.app.is-camera-view .brand h1 {
+  font-size: 1rem;
+}
+
+.app.is-camera-view .tagline {
+  display: none;
+}
+
+.app.is-camera-view .layout {
+  position: fixed;
+  inset: 0;
+  display: block;
+}
+
+.app.is-camera-view .stage {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  min-height: 0;
+}
+
+.app.is-camera-view .workspace {
+  background: #111;
+}
+
+.app.is-camera-view .workspace-canvas {
+  position: relative;
+  z-index: 1;
+}
+
+.app.is-camera-view .camera-preview {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  z-index: 0;
+}
+
+.app.is-camera-view .hand-cursor,
+.app.is-camera-view .workspace-caption,
+.app.is-camera-view .workspace-error {
+  z-index: 2;
+}
+
+.app.is-camera-view .panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 380px;
+  max-height: calc(100% - 24px);
+  z-index: 4;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+  padding: 0 0 8px;
+}
+
+@supports (backdrop-filter: blur(8px)) {
+  .app.is-camera-view .panel {
+    background: rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(10px);
+  }
+}
+
+@media (max-width: 900px) {
+  .app.is-camera-view .panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 44%;
+  }
+  .app.is-camera-view .app-header {
+    top: 8px;
+    left: 8px;
+  }
+  .app.is-camera-view .workspace-caption {
+    top: 60px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tone-busy .status-dot {
     animation: none;

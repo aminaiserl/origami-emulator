@@ -77,6 +77,13 @@ describe('pinch detection', () => {
     expect(s.y).toBeCloseTo(0.5);
     expect(g.update(hand(OPEN, 0.02, 0.02), 1000).x).toBe(1);
   });
+
+  it('also reports raw mirrored frame coordinates for the camera view', () => {
+    const g = new GestureInterpreter();
+    const s = g.update(hand(OPEN, 0.2, 0.3), 0);
+    expect(s.frameX).toBeCloseTo(0.8);
+    expect(s.frameY).toBeCloseTo(0.3);
+  });
 });
 
 describe('OneEuroFilter', () => {

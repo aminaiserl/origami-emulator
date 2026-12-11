@@ -1,11 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { GestureSample } from '../hand/gesture';
+import { frameToView } from '../hand/mapping';
 import { InteractionEngine, type FeedbackKind, type InputSource } from '../interaction/engine';
 import { computeLayout, foldTask, placeTask, type Layout } from '../interaction/layout';
 import { COLORS } from '../origami/catalog';
 import type { Bounds, Vec2 } from '../origami/geometry';
 import type { OrigamiModel } from '../origami/types';
-import { OrigamiRenderer, type SceneSpec } from '../render/OrigamiRenderer';
+import { OrigamiRenderer, type Presentation, type SceneSpec, type ViewInsets } from '../render/OrigamiRenderer';
 import type { AppState } from '../state/appState';
 
 export interface WorkspaceHandle {
@@ -19,8 +20,14 @@ interface Props {
   onPlaced: () => void;
   onStepComplete: (stepIndex: number) => void;
   onFeedback: (kind: FeedbackKind | 'grab') => void;
+  /** `camera`: the sheet is drawn over the full-size camera video. */
+  presentation?: Presentation;
+  /** UI drawn over the workspace in the camera view (px). */
+  insets?: ViewInsets;
   children?: React.ReactNode;
 }
+
+const NO_INSETS: ViewInsets = { right: 0, bottom: 0 };
 
 export const KEYBOARD_STEP = 0.15;
 
@@ -33,7 +40,7 @@ function fallbackToWorld(region: Bounds, nx: number, ny: number): Vec2 {
 }
 
 export const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace(
-  { state, model, onPlaced, onStepComplete, onFeedback, children },
+  { state, model, onPlaced, onStepComplete, onFeedback, presentation = 'table', insets = NO_INSETS, children },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,6 +118,12 @@ export const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace(
     };
   }, []);
 
+  const presentationRef = useRef(presentation);
+  presentationRef.current = presentation;
+  useEffect(() => {
+    rendererRef.current?.setPresentation(presentation, insets);
+  }, [presentation, insets]);
+
   useEffect(() => {
     const spec: SceneSpec = {
       phase: state.phase,
@@ -160,12 +173,20 @@ export const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace(
       if (cursor) cursor.hidden = true;
       return;
     }
-    const point = toWorldRef.current(s.x, s.y);
+    // Camera view: the video fills the workspace 1:1, so the pointer must land exactly where
+    // the fingers are in the video. Table view: the central part of the frame is stretched.
+    let { x, y } = s;
+    const el = containerRef.current;
+    if (presentationRef.current === 'camera' && s.frameX !== undefined && s.frameY !== undefined && el) {
+      const r = el.getBoundingClientRect();
+      ({ x, y } = frameToView(s.frameX, s.frameY, s.frameAspect ?? 0, r.width, r.height));
+    }
+    const point = toWorldRef.current(x, y);
     engine.input({ source: 'hand', point, pressed: s.pinching });
     if (cursor) {
       cursor.hidden = false;
-      cursor.style.left = `${s.x * 100}%`;
-      cursor.style.top = `${s.y * 100}%`;
+      cursor.style.left = `${x * 100}%`;
+      cursor.style.top = `${y * 100}%`;
       cursor.classList.toggle('pinching', s.pinching);
       cursor.classList.toggle('hover', engine.getView().hoverGrab);
     }
@@ -239,7 +260,7 @@ export const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace(
   const interactive = state.phase === 'placing' || state.phase === 'folding';
   const label =
     state.phase === 'placing'
-      ? 'Рабочая область. Перенесите лист из стопки на коврик. Клавиатура: Пробел — взять, стрелки — вести, Пробел — положить.'
+      ? 'Рабочая область. Перенесите лист из стопки в отмеченный круг. Клавиатура: Пробел — взять, стрелки — вести, Пробел — положить.'
       : state.phase === 'folding'
         ? `Рабочая область, шаг ${state.stepIndex + 1}: ${step?.def.title}. Клавиатура: Пробел — взять отмеченную точку, стрелки — вести по стрелке, Пробел — отпустить, Esc — отменить.`
         : state.phase === 'done'
@@ -266,7 +287,11 @@ export const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace(
     >
       <canvas ref={canvasRef} className="workspace-canvas" aria-hidden="true" />
       <div ref={cursorRef} className="hand-cursor" hidden aria-hidden="true" />
-      {state.phase === 'placing' && <p className="workspace-caption">Возьмите верхний лист из стопки и перенесите его на коврик</p>}
+      {state.phase === 'placing' && (
+        <p className="workspace-caption">
+          Возьмите верхний лист из стопки и перенесите его {presentation === 'camera' ? 'в отмеченный круг' : 'на коврик'}
+        </p>
+      )}
       {glError && (
         <div className="workspace-error" role="alert">
           <strong>3D-графика недоступна.</strong> Браузер не смог запустить WebGL, поэтому лист не отображается. Включите аппаратное

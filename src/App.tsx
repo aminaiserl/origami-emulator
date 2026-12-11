@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import type { GestureSample } from './hand/gesture';
 import { createHandLandmarker } from './hand/landmarker';
-import { useHandTracking } from './hand/useHandTracking';
+import { useHandTracking, type CameraStatus } from './hand/useHandTracking';
 import type { FeedbackKind } from './interaction/engine';
 import { getModel } from './origami/catalog';
+import type { ViewInsets } from './render/OrigamiRenderer';
 import { appReducer, initialAppState } from './state/appState';
 import { CameraPanel } from './ui/CameraPanel';
 import { FeedbackLine, feedbackText, type Feedback } from './ui/Feedback';
@@ -15,6 +16,18 @@ import { Workspace, type WorkspaceHandle } from './ui/Workspace';
 
 const isMobileDevice = () =>
   typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+/** Statuses in which the camera video is live and shown full-size behind the sheet. */
+const CAMERA_VIEW_STATUSES: CameraStatus[] = ['loading', 'no-hand', 'hand'];
+
+/** How much of the stage the floating panel covers, on the right (wide) or at the bottom (narrow). */
+function measureInsets(stage: HTMLElement, panel: HTMLElement): ViewInsets {
+  const s = stage.getBoundingClientRect();
+  const p = panel.getBoundingClientRect();
+  if (s.width === 0 || s.height === 0 || p.width === 0) return { right: 0, bottom: 0 };
+  if (p.left > s.left + s.width / 2) return { right: Math.max(0, Math.round(s.right - p.left)), bottom: 0 };
+  return { right: 0, bottom: Math.max(0, Math.round(s.bottom - p.top)) };
+}
 
 interface AppProps {
   /** Injection point for tests. */
@@ -34,6 +47,32 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
 
   const onSample = useCallback((s: GestureSample) => workspaceRef.current?.handSample(s), []);
   const hand = useHandTracking(onSample, createLandmarker);
+  const cameraView = CAMERA_VIEW_STATUSES.includes(hand.status);
+
+  const stageRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const [insets, setInsets] = useState<ViewInsets>({ right: 0, bottom: 0 });
+  useEffect(() => {
+    const stage = stageRef.current;
+    const panel = panelRef.current;
+    if (!cameraView || !stage || !panel) {
+      setInsets((prev) => (prev.right === 0 && prev.bottom === 0 ? prev : { right: 0, bottom: 0 }));
+      return;
+    }
+    const update = () => {
+      const next = measureInsets(stage, panel);
+      setInsets((prev) => (prev.right === next.right && prev.bottom === next.bottom ? prev : next));
+    };
+    update();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    ro?.observe(stage);
+    ro?.observe(panel);
+    window.addEventListener('resize', update);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [cameraView]);
 
   const onFeedback = useCallback(
     (kind: FeedbackKind | 'grab') => {
@@ -69,7 +108,7 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
   };
 
   return (
-    <div className="app">
+    <div className={`app ${cameraView ? 'is-camera-view' : ''}`} data-testid="app">
       <header className="app-header">
         <div className="brand">
           <svg viewBox="0 0 32 32" aria-hidden="true" className="brand-mark">
@@ -84,7 +123,7 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
       </header>
 
       <main className="layout">
-        <section className={`stage phase-${state.phase}`} aria-label="Стол для складывания">
+        <section ref={stageRef} className={`stage phase-${state.phase}`} aria-label="Стол для складывания">
           <Workspace
             ref={workspaceRef}
             state={state}
@@ -92,6 +131,8 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
             onPlaced={onPlaced}
             onStepComplete={onStepComplete}
             onFeedback={onFeedback}
+            presentation={cameraView ? 'camera' : 'table'}
+            insets={insets}
           >
             <video
               ref={hand.videoRef}
@@ -103,7 +144,7 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
           </Workspace>
         </section>
 
-        <aside className="panel" aria-label="Панель управления">
+        <aside ref={panelRef} className="panel" aria-label="Панель управления">
           {state.phase === 'select' && (
             <SelectionPanel
               state={state}
@@ -121,8 +162,7 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
                 Складываем <strong>{model.nameAcc}</strong>. Лист: {paperDescription(state)}.
               </p>
               <p className="step-instruction">
-                Возьмите верхний лист из стопки — щипком пальцев перед камерой, мышью или касанием — и перенесите его на коврик в центре
-                стола. С клавиатуры: фокус на столе, Пробел — взять, стрелки — нести, Пробел — положить.
+                Возьмите верхний лист из стопки — щипком пальцев перед камерой, мышью или касанием — и перенесите его {cameraView ? 'в отмеченный круг в центре' : 'на коврик в центре стола'}. С клавиатуры: фокус на столе, Пробел — взять, стрелки — нести, Пробел — положить.
               </p>
               <FeedbackLine feedback={feedback} />
               <div className="btn-row">
@@ -157,8 +197,7 @@ export default function App({ createLandmarker = createHandLandmarker }: AppProp
             <div className="panel-section done-panel">
               <h2>Готово! {model.name} сложен.</h2>
               <p>
-                Все {model.steps.length} шагов выполнены. Лист: {paperDescription(state)}. Фигурка медленно вращается на столе — полюбуйтесь
-                результатом.
+                Все {model.steps.length} шагов выполнены. Лист: {paperDescription(state)}. Фигурка медленно вращается{cameraView ? '' : ' на столе'} — полюбуйтесь результатом.
               </p>
               <div className="btn-row">
                 <button type="button" className="btn primary" onClick={() => dispatch({ type: 'restartModel' })}>
