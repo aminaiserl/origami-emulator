@@ -15,5 +15,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // CI runners are slower; UI tests wait for real animation frames.
+    testTimeout: 20000,
   },
 });
