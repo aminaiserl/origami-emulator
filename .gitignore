@@ -1,0 +1,6 @@
+node_modules
+dist
+*.tsbuildinfo
+# generated from node_modules by scripts/prepare-assets.mjs
+public/mediapipe/
+.DS_Store
